@@ -1,0 +1,18 @@
+.catalog-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.inactive-row td {
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.catalog-btn {
+  background-color: var(--secondary);
+  color: white;
+}
+
+.catalog-btn:hover {
+  background-color: #475569;
+}

@@ -1,0 +1,5 @@
+/* Can reuse styles from Specimen.css for tables, keeping this for modularity */
+.results-page {
+  display: flex;
+  flex-direction: column;
+}

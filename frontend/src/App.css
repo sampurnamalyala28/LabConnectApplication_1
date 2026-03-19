@@ -1,0 +1,4 @@
+/* App specific visual tweaks if needed, most handled by index.css */
+.p-4 {
+  padding: 1rem;
+}

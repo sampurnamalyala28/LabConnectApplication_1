@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>LabConnect - Runnable Preview</title>
+  
+  <!-- CDNs for React, React Router, Axios, JWT-Decode, and Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@remix-run/router@1.21.0/dist/router.umd.min.js"></script>
+  <script src="https://unpkg.com/react-router@6.28.0/dist/umd/react-router.production.min.js"></script>
+  <script src="https://unpkg.com/react-router-dom@6.28.0/dist/umd/react-router-dom.production.min.js"></script>
+  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  <script src="https://unpkg.com/jwt-decode/build/jwt-decode.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Load all the separate CSS files we created previously -->
+  <link rel="stylesheet" href="./src/index.css">
+  <link rel="stylesheet" href="./src/App.css">
+  <link rel="stylesheet" href="./src/components/Layout.css">
+  <link rel="stylesheet" href="./src/components/Sidebar.css">
+  <link rel="stylesheet" href="./src/components/Navbar.css">
+  <link rel="stylesheet" href="./src/components/Card.css">
+  <link rel="stylesheet" href="./src/pages/Login.css">
+  <link rel="stylesheet" href="./src/pages/Dashboard.css">
+  <link rel="stylesheet" href="./src/pages/Orders.css">
+  <link rel="stylesheet" href="./src/pages/Specimen.css">
+  <link rel="stylesheet" href="./src/pages/Workflow.css">
+  <link rel="stylesheet" href="./src/pages/Results.css">
+  <link rel="stylesheet" href="./src/pages/TestCatalog.css">
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useContext, createContext } = React;
+    const { BrowserRouter, Routes, Route, Navigate, Outlet, NavLink, useNavigate } = ReactRouterDOM;
+
+    // --- 1. API Axios Setup ---
+    const api = axios.create({
+      baseURL: 'http://localhost:8080/api',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    api.interceptors.request.use(config => {
+      const token = localStorage.getItem('token');
+      if (token) config.headers.Authorization = `Bearer ${token}`;
+      return config;
+    });
+    api.interceptors.response.use(response => response, error => {
+      if (error.response && error.response.status === 401) {
+        localStorage.removeItem('token');
+        window.location.href = '/';
+      }
+      return Promise.reject(error);
+    });
+
+    // --- 2. Auth Context ---
+    const AuthContext = createContext();
+    const AuthProvider = ({ children }) => {
+      const [user, setUser] = useState(null);
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        // Since there is no actual backend right now for the preview without running the jar, 
+        // we will mock the login state if there is a preview token so the UI is visible!
+        const token = localStorage.getItem('token');
+        if (token === 'mock-preview-token') {
+          const role = localStorage.getItem('mock-role') || 'Admin';
+          setUser({ email: 'admin@labconnect.com', role });
+        }
+        setLoading(false);
+      }, []);
+
+      const login = async (email, password) => {
+        // Mocking login for the preview version
+        localStorage.setItem('token', 'mock-preview-token');
+        // Let's decide role based on password for testing: secret=Admin, doc=Clinician
+        let role = 'Admin';
+        if (password === 'doc') role = 'Clinician';
+        if (password === 'tech') role = 'Technician';
+        if (password === 'path') role = 'Pathologist';
+        
+        localStorage.setItem('mock-role', role);
+        setUser({ email, role });
+      };
+
+      const logout = () => {
+        localStorage.removeItem('token');
+        localStorage.removeItem('mock-role');
+        setUser(null);
+      };
+
+      return (
+        <AuthContext.Provider value={{ user, login, logout, loading }}>
+          {children}
+        </AuthContext.Provider>
+      );
+    };
+
+    // --- 3. Shared Components ---
+    const PrivateRoute = ({ allowedRoles }) => {
+      const { user, loading } = useContext(AuthContext);
+      if (loading) return <div className="loader" style={{ margin: '100px auto' }}></div>;
+      if (!user) return <Navigate to="/login" replace />;
+      if (allowedRoles && !allowedRoles.includes(user.role)) return <Navigate to="/" replace />;
+      return <Outlet />;
+    };
+
+    const Navbar = () => {
+      const { user, logout } = useContext(AuthContext);
+      return (
+        <header className="navbar">
+          <div className="navbar-left">
+            <h3 className="page-title">Laboratory Information System</h3>
+          </div>
+          <div className="navbar-right">
+            {user && (
+              <div className="user-profile">
+                <div className="user-avatar">{user.email.charAt(0).toUpperCase()}</div>
+                <div className="user-info">
+                  <span className="user-email">{user.email}</span>
+                </div>
+                <button className="btn-logout" onClick={logout}>Logout</button>
+              </div>
+            )}
+          </div>
+        </header>
+      );
+    };
+
+    const Sidebar = () => {
+      const { user } = useContext(AuthContext);
+      if (!user) return null;
+      const role = user.role;
+      return (
+        <aside className="sidebar">
+          <div className="sidebar-header">
+            <h2>LabConnect</h2>
+            <span className="role-badge">{role}</span>
+          </div>
+          <nav className="sidebar-nav">
+            <NavLink to="/" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')} end>Dashboard</NavLink>
+            {role === 'Clinician' && (
+              <>
+                <NavLink to="/orders" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>Create Order</NavLink>
+                <NavLink to="/results" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>View Results</NavLink>
+              </>
+            )}
+            {role === 'Technician' && (
+              <>
+                <NavLink to="/specimen" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>Specimen Collection</NavLink>
+                <NavLink to="/workflow" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>Workflow Queue</NavLink>
+              </>
+            )}
+            {role === 'Pathologist' && (
+              <>
+                <NavLink to="/results" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>Result Authorization</NavLink>
+              </>
+            )}
+            {role === 'Admin' && (
+              <>
+                <NavLink to="/catalog" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>Test Catalog</NavLink>
+                <NavLink to="/users" className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}>User Management</NavLink>
+              </>
+            )}
+          </nav>
+        </aside>
+      );
+    };
+
+    const Layout = () => (
+      <div className="app-container">
+        <Sidebar />
+        <div className="main-content">
+          <Navbar />
+          <main className="page-container">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    );
+
+    const Card = ({ title, value, status, icon }) => {
+      const getStatusClass = () => {
+        switch (status?.toLowerCase()) {
+          case 'pending': return 'card-pending';
+          case 'in progress': return 'card-progress';
+          case 'completed': return 'card-completed';
+          case 'critical': return 'card-critical';
+          default: return 'card-default';
+        }
+      };
+      return (
+        <div className={`card ${getStatusClass()}`}>
+          <div className="card-header">
+            <h3 className="card-title">{title}</h3>
+            {icon && <span className="card-icon">{icon}</span>}
+          </div>
+          <div className="card-body">
+            <div className="card-value">{value}</div>
+            {status && <span className={`badge ${status.toLowerCase().replace(' ', '-')}`}>{status}</span>}
+          </div>
+        </div>
+      );
+    };
+
+    // --- 4. Pages ---
+    const Login = () => {
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [error, setError] = useState('');
+      const { user, login } = useContext(AuthContext);
+      const navigate = useNavigate();
+
+      if (user) return <Navigate to="/" replace />;
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await login(email, password);
+          navigate('/');
+        } catch (err) {
+          setError('Login failed.');
+        }
+      };
+
+      return (
+        <div className="login-container">
+          <div className="login-box">
+            <div className="login-header">
+              <h2>LabConnect Preview</h2>
+              <p>Try password <strong>doc</strong>, <strong>tech</strong>, <strong>path</strong>, or <strong>admin</strong> to view different roles.</p>
+            </div>
+            {error && <div className="error-message">{error}</div>}
+            <form onSubmit={handleSubmit} className="login-form">
+              <div className="form-group">
+                <label>Email</label>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="test@test.com" required />
+              </div>
+              <div className="form-group">
+                <label>Password (determines role)</label>
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Type doc, tech, path, or admin" required />
+              </div>
+              <button type="submit" className="btn btn-primary login-btn">Sign In</button>
+            </form>
+          </div>
+        </div>
+      );
+    };
+
+    const Dashboard = () => {
+      const { user } = useContext(AuthContext);
+      return (
+        <div className="dashboard">
+          <div className="dashboard-header">
+            <h1 className="text-2xl font-bold">Welcome back, {user?.email}</h1>
+            <p className="text-muted">Here is the overview of your lab operations today.</p>
+          </div>
+          <div className="dashboard-grid grid grid-cols-4 gap-4">
+            <Card title="Total Orders" value={142} icon="📋" status="" />
+            <Card title="Pending Tests" value={34} icon="⏳" status="Pending" />
+            <Card title="Completed Tests" value={108} icon="✅" status="Completed" />
+            <Card title="Critical Alerts" value={3} icon="⚠️" status="Critical" />
+          </div>
+          <div className="recent-activity-card">
+            <h2 className="text-lg font-semibold">Recent Activity</h2>
+            <div className="activity-list">
+              <p className="activity-item">Order #12093 submitted by Clinician A</p>
+              <p className="activity-item">Specimen #8834 received for Order #12090</p>
+              <p className="activity-item">Results authorized for Order #12085</p>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    const Orders = () => (
+      <div className="orders-page">
+        <div className="page-header">
+          <h1 className="text-2xl font-bold">Create New Lab Order</h1>
+          <p className="text-muted">Fill out the patient details and requested tests.</p>
+        </div>
+        <div className="form-container">
+          <div className="alert alert-success">Mock Order Screen Loaded Successfully</div>
+          <form className="standard-form" onSubmit={(e) => { e.preventDefault(); alert('Order Placed!'); }}>
+            <div className="form-group row">
+              <div className="col">
+                <label>Patient Full Name</label>
+                <input type="text" placeholder="e.g. John Doe" required />
+              </div>
+            </div>
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary">Submit Order</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+
+    const Specimen = () => (
+      <div className="specimen-page">
+        <div className="page-header">
+          <h1 className="text-2xl font-bold">Specimen Collection</h1>
+        </div>
+        <div className="table-container">
+          <table className="data-table">
+            <thead>
+              <tr><th>Specimen ID</th><th>Patient</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>SP-1001</strong></td><td>John Doe</td>
+                <td><span className="badge pending">Pending Collection</span></td>
+                <td><button className="btn btn-primary btn-sm" onClick={() => alert('Collected!')}>Collect</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+
+    const Workflow = () => (
+      <div className="workflow-page">
+        <div className="page-header">
+          <h1 className="text-2xl font-bold">Workflow Queue</h1>
+        </div>
+        <div className="workflow-grid">
+          <div className="workflow-card">
+            <div className="workflow-card-header"><span className="font-bold">WF-8201</span><span className="badge critical">STAT</span></div>
+            <div className="workflow-card-body"><p><strong>Test:</strong> CBC</p></div>
+            <div className="workflow-card-footer"><button className="btn btn-primary">Mark Completed</button></div>
+          </div>
+        </div>
+      </div>
+    );
+
+    const Results = () => (
+      <div className="results-page">
+        <div className="page-header">
+          <h1 className="text-2xl font-bold">Laboratory Results</h1>
+        </div>
+        <div className="table-container">
+          <table className="data-table">
+            <thead><tr><th>Result ID</th><th>Test</th><th>Value</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><strong>RES-4001</strong></td><td>CBC</td><td>WBC 5.2k</td>
+                <td><span className="badge pending">Pending Auth</span></td>
+                <td><button className="btn btn-primary btn-sm">Authorize</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+
+    const TestCatalog = () => (
+      <div className="catalog-page">
+        <div className="page-header">
+          <h1 className="text-2xl font-bold">Test Catalog Management</h1>
+        </div>
+        <div className="table-container">
+          <table className="data-table">
+            <thead><tr><th>Code</th><th>Name</th><th>Price</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td><strong>CBC</strong></td><td>Complete Blood Count</td><td>$45.00</td><td><span className="badge completed">Active</span></td></tr>
+              <tr className="inactive-row"><td><strong>HBA1C</strong></td><td>Hemoglobin A1C</td><td>$30.00</td><td><span className="badge critical">Inactive</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+
+    const Analytics = () => (
+      <div className="analytics-page">
+        <div className="page-header" style={{ marginBottom: '2rem' }}>
+          <h1 className="text-2xl font-bold">Analytics Dashboard</h1>
+          <p className="text-muted">High-level operational metrics and system performance.</p>
+        </div>
+        <div className="grid grid-cols-4 gap-4" style={{ marginBottom: '2rem' }}>
+          <Card title="Monthly Revenue" value="$45,200" icon="💰" status="Completed" />
+          <Card title="Avg Turnaround" value="2.4 hrs" icon="⏱️" status="In Progress" />
+          <Card title="Tests Processed" value="12,450" icon="🔬" status="" />
+          <Card title="Staff Active" value="24" icon="👨‍⚕️" status="" />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)' }}>
+            <h2 className="text-lg font-bold" style={{ marginBottom: '1rem' }}>Test Volume (Last 5 Days)</h2>
+            <div style={{ display: 'flex', alignItems: 'flex-end', height: '150px', gap: '1rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
+              <div style={{ flex: 1, backgroundColor: 'var(--primary)', height: '60%', borderRadius: '4px 4px 0 0' }}></div>
+              <div style={{ flex: 1, backgroundColor: 'var(--primary)', height: '80%', borderRadius: '4px 4px 0 0' }}></div>
+              <div style={{ flex: 1, backgroundColor: 'var(--primary)', height: '40%', borderRadius: '4px 4px 0 0' }}></div>
+              <div style={{ flex: 1, backgroundColor: 'var(--primary)', height: '90%', borderRadius: '4px 4px 0 0' }}></div>
+              <div style={{ flex: 1, backgroundColor: 'var(--primary)', height: '70%', borderRadius: '4px 4px 0 0' }}></div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5rem', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span>
+            </div>
+          </div>
+          <div style={{ background: 'var(--surface)', padding: '1.5rem', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)' }}>
+            <h2 className="text-lg font-bold" style={{ marginBottom: '1rem' }}>System Health</h2>
+            <ul style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <li style={{ display: 'flex', justifyContent: 'space-between' }}><span>Database Uptime</span><span className="badge completed">99.99%</span></li>
+              <li style={{ display: 'flex', justifyContent: 'space-between' }}><span>API Request Latency</span><span className="badge progress">120ms</span></li>
+              <li style={{ display: 'flex', justifyContent: 'space-between' }}><span>Queue Backlog</span><span className="badge pending">4 Tests</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    );
+
+    const Users = () => {
+      const users = [
+        { id: 1, name: 'Admin One', email: 'admin@lab.com', role: 'Admin', status: 'Active' },
+        { id: 2, name: 'Dr. Clinician', email: 'clinician@lab.com', role: 'Clinician', status: 'Active' },
+        { id: 3, name: 'Tech Person', email: 'tech@lab.com', role: 'Technician', status: 'Active' },
+        { id: 4, name: 'Path Specialist', email: 'pathologist@lab.com', role: 'Pathologist', status: 'Active' },
+        { id: 5, name: 'Ops Manager', email: 'manager@lab.com', role: 'Operations Manager', status: 'Active' }
+      ];
+      return (
+        <div className="users-page">
+          <div className="page-header flex justify-between items-center" style={{ marginBottom: '2rem' }}>
+            <div><h1 className="text-2xl font-bold">User Management</h1></div>
+            <button className="btn btn-primary">+ Add New User</button>
+          </div>
+          <div className="table-container" style={{ background: 'var(--surface)', borderRadius: 'var(--radius-lg)' }}>
+            <table className="data-table" style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--border)' }}>
+                  <th style={{ padding: '1rem' }}>Name</th><th style={{ padding: '1rem' }}>Email</th><th style={{ padding: '1rem' }}>Role</th><th style={{ padding: '1rem' }}>Status</th><th style={{ padding: '1rem' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map(u => (
+                  <tr key={u.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={{ padding: '1rem', fontWeight: '500' }}>{u.name}</td>
+                    <td style={{ padding: '1rem' }}>{u.email}</td><td style={{ padding: '1rem' }}>{u.role}</td>
+                    <td style={{ padding: '1rem' }}><span className="badge completed">{u.status}</span></td>
+                    <td style={{ padding: '1rem' }}><button className="btn btn-sm" style={{ backgroundColor: 'var(--secondary)', color: 'white' }}>Edit</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    };
+
+    // --- 5. Application Router ---
+    const App = () => (
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route element={<Layout />}>
+              <Route element={<PrivateRoute />}>
+                <Route path="/" element={<Dashboard />} />
+              </Route>
+              <Route element={<PrivateRoute allowedRoles={['Clinician']} />}>
+                <Route path="/orders" element={<Orders />} />
+              </Route>
+              <Route element={<PrivateRoute allowedRoles={['Clinician', 'Pathologist']} />}>
+                <Route path="/results" element={<Results />} />
+              </Route>
+              <Route element={<PrivateRoute allowedRoles={['Technician']} />}>
+                <Route path="/specimen" element={<Specimen />} />
+                <Route path="/workflow" element={<Workflow />} />
+              </Route>
+              <Route element={<PrivateRoute allowedRoles={['Admin']} />}>
+                <Route path="/catalog" element={<TestCatalog />} />
+                <Route path="/users" element={<Users />} />
+              </Route>
+              <Route element={<PrivateRoute allowedRoles={['Operations Manager']} />}>
+                <Route path="/analytics" element={<Analytics />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    );
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
